@@ -1,0 +1,6 @@
+# PipePulse AI dashboard — lightweight web dependencies only.
+# Install into the existing environment (keeps tensorflow / keras / numpy untouched):
+#   python -m pip install -r requirements_dashboard.txt
+fastapi
+uvicorn[standard]
+websockets

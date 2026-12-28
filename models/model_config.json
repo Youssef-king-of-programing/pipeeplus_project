@@ -1,0 +1,33 @@
+{
+  "classes": [
+    "normal",
+    "leak",
+    "blockage"
+  ],
+  "sensor_cols": [
+    "ax_ref_g",
+    "ay_ref_g",
+    "az_ref_g",
+    "ax_meas_g",
+    "ay_meas_g",
+    "az_meas_g",
+    "piezo_a",
+    "piezo_b"
+  ],
+  "fs": 400,
+  "window_size": 400,
+  "channel_stds": [
+    0.013062015175819397,
+    0.010601557791233063,
+    0.02657005377113819,
+    0.013941673561930656,
+    0.012195507064461708,
+    0.0249344315379858,
+    24.0847110748291,
+    15.477834701538086
+  ],
+  "temp_center": 25.0,
+  "temp_scale": 10.0,
+  "dwt_wavelet": "db4",
+  "dwt_level": 3
+}

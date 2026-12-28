@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PipePulse AI — Structural Health Telemetry</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230C1118'/%3E%3Cpath d='M4 17h7l3-8 4 14 3-6h7' fill='none' stroke='%234C9BFF' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to telemetry</a>
+
+  <!-- ============================== TOP CONTROL BAR ============================== -->
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="brand">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="31" height="31" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+          <path d="M4 17h7l3-8 4 14 3-6h7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <div class="brand__text">
+          <h1>PipePulse <span>AI</span></h1>
+          <p>Structural Health Telemetry</p>
+        </div>
+      </div>
+
+      <div class="status-pill" id="statusPill" data-status="idle" role="status" aria-live="polite">
+        <span class="status-pill__dot" aria-hidden="true"></span>
+        <span class="status-pill__text" id="statusText">IDLE</span>
+      </div>
+
+      <div class="topbar__controls">
+        <div class="segmented" id="modeToggle" role="group" aria-label="Data source mode">
+          <button type="button" class="segmented__btn is-active" data-mode="live" aria-pressed="true">Live Hardware</button>
+          <button type="button" class="segmented__btn" data-mode="simulation" aria-pressed="false">CSV Simulation</button>
+        </div>
+
+        <div class="source-controls">
+          <div class="field" id="liveFields">
+            <span class="field__label" id="portLabel">Serial Port</span>
+            <div class="field__row">
+              <select id="portSelect" class="select select--port" aria-labelledby="portLabel">
+                <option value="">Scanning ports…</option>
+              </select>
+              <button type="button" id="refreshPortsBtn" class="icon-btn" title="Refresh serial ports" aria-label="Refresh serial ports">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path d="M13.2 8a5.2 5.2 0 1 1-1.52-3.68M13.2 2.8v2.9h-2.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field field--pwm" id="pwmField">
+            <label class="field__label" for="pwmSlider">Motor PWM <output class="field__value mono" id="pwmValue" for="pwmSlider">200</output></label>
+            <div class="field__row">
+              <input type="range" id="pwmSlider" class="slider" min="0" max="255" step="1" value="200" aria-label="Motor PWM (0 to 255)">
+              <span class="field__range mono">0–255</span>
+            </div>
+          </div>
+
+          <div class="field" id="simFields" hidden>
+            <label class="field__label" for="datasetSelect">Replay Dataset</label>
+            <select id="datasetSelect" class="select select--dataset" aria-label="Replay dataset"></select>
+          </div>
+        </div>
+
+        <button type="button" id="startStopBtn" class="btn btn--primary" aria-label="Start inspection">
+          <span class="btn__icon" id="startStopIcon" aria-hidden="true">&#9654;</span>
+          <span class="btn__label" id="startStopLabel">Start Inspection</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="alertBar" class="alert-bar" role="alert" hidden>
+      <span class="alert-bar__mark" aria-hidden="true">!</span>
+      <span class="alert-bar__text" id="alertText"></span>
+      <button type="button" class="alert-bar__close" id="alertDismiss" aria-label="Dismiss message">&times;</button>
+    </div>
+  </header>
+
+  <!-- ================================== MAIN ================================== -->
+  <main class="layout" id="main">
+
+    <!-- ROW 1 — VERDICT + KPIs -->
+    <section class="row row--primary" aria-label="Diagnostic summary">
+      <article class="card verdict-card" id="verdictCard" data-state="standby" aria-live="polite">
+        <header class="card__head">
+          <div class="card__title">
+            <span class="idx mono">01</span>
+            <h2>Diagnostic Verdict</h2>
+          </div>
+          <span class="tag" id="verdictMeta">3-WINDOW MAJORITY VOTE</span>
+        </header>
+
+        <div class="verdict-card__body">
+          <div class="verdict-main">
+            <div class="verdict-eyebrow" id="verdictEyebrow">SYSTEM STATUS</div>
+            <div class="verdict-label" id="verdictLabel">STANDBY</div>
+            <div class="verdict-sub">
+              <span class="verdict-conf mono" id="verdictConfidenceWrap"><span id="verdictConfidence">—</span><span class="verdict-conf__unit">%</span></span>
+              <span class="verdict-conf-caption" id="verdictCaption">Start an inspection to begin inference</span>
+            </div>
+            <div class="vote-strip" id="voteStrip" aria-label="Most recent raw window predictions">
+              <span class="vote-strip__label">Window votes</span>
+              <div class="vote-strip__pips" id="votePips"></div>
+            </div>
+          </div>
+
+          <div class="prob-bars" id="probBars" role="group" aria-label="Class probabilities for the latest window"></div>
+        </div>
+
+        <footer class="verdict-foot">
+          <span id="verdictWindow">Window —</span>
+          <span class="verdict-foot__sep" aria-hidden="true">/</span>
+          <span id="verdictRaw">Raw window —</span>
+        </footer>
+      </article>
+
+      <div class="kpi-grid">
+        <article class="card kpi">
+          <header class="kpi__head">
+            <h3>Pipe Temperature</h3>
+            <span class="tag">DS18B20</span>
+          </header>
+          <div class="kpi__value-row">
+            <span class="kpi__value mono" id="kpiTemp">—</span>
+            <span class="kpi__unit">°C</span>
+          </div>
+          <p class="kpi__note" id="kpiTempNote">Latest sensor reading</p>
+        </article>
+
+        <article class="card kpi">
+          <header class="kpi__head">
+            <h3>Sample Rate</h3>
+            <span class="tag">NOMINAL 400 Hz</span>
+          </header>
+          <div class="kpi__value-row">
+            <span class="kpi__value mono" id="kpiRate">—</span>
+            <span class="kpi__unit">Hz</span>
+          </div>
+          <p class="kpi__note" id="kpiRateNote">400-sample window · 1.0 s</p>
+        </article>
+
+        <article class="card kpi">
+          <header class="kpi__head">
+            <h3>Transmission Ratio</h3>
+            <span class="tag">RMS B / RMS A</span>
+          </header>
+          <div class="kpi__value-row">
+            <span class="kpi__value mono" id="kpiTrans">—</span>
+            <span class="kpi__unit">%</span>
+          </div>
+          <p class="kpi__note mono" id="kpiTransNote">Ref A — g · Meas B — g</p>
+        </article>
+
+        <article class="card kpi" id="kpiMotorCard">
+          <header class="kpi__head">
+            <h3>Motor Excitation</h3>
+            <span class="tag">ESP32 PWM</span>
+          </header>
+          <div class="kpi__value-row">
+            <span class="kpi__value mono" id="kpiPwm">200</span>
+            <span class="kpi__unit">PWM</span>
+          </div>
+          <p class="kpi__note" id="kpiPwmNote">Setpoint · idle</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ROW 2 — SIGNAL VISUALIZERS -->
+    <section class="row row--charts" aria-label="Real-time signal visualizers">
+      <article class="card chart-card">
+        <header class="card__head">
+          <div class="card__title">
+            <span class="idx mono">02</span>
+            <h2>Accelerometer Z-Axis</h2>
+            <span class="tag">ADXL345 · DC REMOVED</span>
+          </div>
+          <div class="legend" aria-label="Chart legend">
+            <span class="legend__item"><i class="swatch swatch--a"></i>Ref A <span class="legend__sub">motor side</span></span>
+            <span class="legend__item"><i class="swatch swatch--b"></i>Meas B <span class="legend__sub">downstream</span></span>
+            <span class="legend__unit mono">g</span>
+          </div>
+        </header>
+        <div class="canvas-wrap" id="accelWrap">
+          <canvas id="accelChart" role="img" aria-label="Scrolling Z-axis acceleration waveforms for reference sensor A and measurement sensor B, in g"></canvas>
+          <div class="canvas-empty" id="accelEmpty">AWAITING SIGNAL</div>
+        </div>
+        <footer class="chart-foot chart-foot--wave">
+          <span>Rolling 1.2 s trace · display DC removed (EMA high-pass)</span>
+          <span class="chart-foot__right mono" id="accelSpan">— g pk</span>
+        </footer>
+      </article>
+
+      <article class="card chart-card">
+        <header class="card__head">
+          <div class="card__title">
+            <span class="idx mono">03</span>
+            <h2>Piezo &amp; Frequency View</h2>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Piezo and frequency view">
+            <button type="button" class="tab is-active" id="tabTime" role="tab" aria-selected="true" aria-controls="timeWrap" data-tab="time">Time Domain</button>
+            <button type="button" class="tab" id="tabFft" role="tab" aria-selected="false" aria-controls="fftWrap" data-tab="fft">FFT Spectrum</button>
+            <button type="button" class="tab" id="tabCwt" role="tab" aria-selected="false" aria-controls="cwtWrap" data-tab="cwt">CWT Scalogram</button>
+          </div>
+        </header>
+
+        <div class="chart-subhead">
+          <div class="legend" id="piezoLegend">
+            <span class="legend__item"><i class="swatch swatch--a"></i>Piezo A</span>
+            <span class="legend__item"><i class="swatch swatch--b"></i>Piezo B</span>
+            <span class="legend__unit mono">ADC counts · DC removed</span>
+          </div>
+          <div class="legend" id="fftLegend" hidden>
+            <span class="legend__item"><i class="swatch swatch--b"></i>Piezo B <span class="legend__sub">left axis · counts</span></span>
+            <span class="legend__item"><i class="swatch swatch--a"></i>ADXL B Z <span class="legend__sub">right axis · g</span></span>
+          </div>
+          <div class="legend" id="cwtLegend" hidden>
+            <span class="legend__item"><i class="swatch swatch--b"></i>Piezo B <span class="legend__sub">cmor1.5-1.0 · time-frequency</span></span>
+            <span class="legend__unit mono">10–195 Hz · inferno</span>
+          </div>
+        </div>
+
+        <div class="canvas-stack">
+          <div class="canvas-wrap" id="timeWrap" role="tabpanel" aria-labelledby="tabTime">
+            <canvas id="piezoTimeChart" role="img" aria-label="Scrolling time-domain waveforms for piezo sensor A and piezo sensor B in ADC counts"></canvas>
+            <div class="canvas-empty" id="piezoTimeEmpty">AWAITING SIGNAL</div>
+          </div>
+          <div class="canvas-wrap" id="fftWrap" role="tabpanel" aria-labelledby="tabFft" hidden>
+            <canvas id="piezoFftChart" role="img" aria-label="Live single-sided FFT amplitude spectrum from 0 to 200 Hz for piezo B and ADXL B Z axis"></canvas>
+            <div class="canvas-empty" id="fftEmpty">AWAITING SIGNAL</div>
+          </div>
+          <div class="canvas-wrap" id="cwtWrap" role="tabpanel" aria-labelledby="tabCwt" hidden>
+            <canvas id="piezoCwtChart" role="img" aria-label="Live Continuous Wavelet Transform scalogram from 10 to 195 Hz over 1.0 second for piezo B"></canvas>
+            <div class="canvas-empty" id="cwtEmpty">AWAITING SIGNAL</div>
+          </div>
+        </div>
+
+        <footer class="chart-foot" id="timeFoot">
+          <span>Rolling 1.2 s trace · piezo bias removed (EMA high-pass)</span>
+          <span class="chart-foot__right mono" id="piezoSpan">— cnt pk</span>
+        </footer>
+        <footer class="chart-foot chart-foot--fft" id="fftFoot" hidden>
+          <div class="band-stats">
+            <span class="band-chip band-chip--high" title="Share of Piezo B spectral energy in the 100–200 Hz leak-turbulence band">
+              <i class="dot dot--high"></i>HIGH 100–200 Hz <b class="mono" id="fftHighPct">—</b>
+            </span>
+            <span class="band-chip band-chip--low" title="Share of Piezo B spectral energy in the 15–35 Hz blockage-damping band">
+              <i class="dot dot--low"></i>LOW 15–35 Hz <b class="mono" id="fftLowPct">—</b>
+            </span>
+            <span class="band-chip" title="Dominant frequency of the Piezo B spectrum">
+              PEAK <b class="mono" id="fftPeakHz">—</b>
+            </span>
+          </div>
+          <span class="chart-foot__right mono" id="fftMeta">1.0 s frame · Δf 1 Hz</span>
+        </footer>
+        <footer class="chart-foot" id="cwtFoot" hidden>
+          <span>1.0 s CWT scalogram · 32 scales (10–195 Hz)</span>
+          <span class="chart-foot__right mono" id="cwtPeakSpan">peak —</span>
+        </footer>
+      </article>
+    </section>
+
+    <!-- ROW 3 — EVENT LOG -->
+    <section class="row row--log" aria-label="Diagnostic event log">
+      <article class="card log-card">
+        <header class="card__head">
+          <div class="card__title">
+            <span class="idx mono">04</span>
+            <h2>Event Log</h2>
+            <span class="tag" id="logCount">0 EVENTS</span>
+          </div>
+          <div class="log-actions">
+            <button type="button" class="btn btn--ghost" id="clearLogBtn">Clear Log</button>
+            <button type="button" class="btn btn--ghost" id="exportBtn">Export JSON Report</button>
+          </div>
+        </header>
+        <ol class="log-list" id="logList" aria-live="polite" aria-relevant="additions"></ol>
+        <div class="log-empty" id="logEmpty" hidden>No events recorded. Start an inspection to capture the diagnostic timeline.</div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span class="footer__item" id="footerModel">PipePulse AI · 1D CNN · loading model…</span>
+    <span class="footer__spacer"></span>
+    <span class="footer__item footer__link" id="footerLink"><i class="link-dot" id="linkDot"></i><span id="linkText">Connecting telemetry…</span></span>
+  </footer>
+
+  <script src="/static/js/core.js" defer></script>
+  <script src="/static/js/charts.js" defer></script>
+  <script src="/static/js/ui.js" defer></script>
+  <script src="/static/js/app.js" defer></script>
+</body>
+</html>
